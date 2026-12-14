@@ -1,1 +1,155 @@
-# crimson-doll-cloth
+# Crimson doll — Tripo3D + cloth simulation demo
+
+A phone-friendly 3D WebGL page: an anime-style doll generated with **Tripo3D** from a single 2D character sheet, split into **58 separate textured meshes**, rigged to a **Mixamo-compatible skeleton**, and animated with a dance. The **coat tails and every hair lock are simulated cloth** that swings, collides with the body and with other locks. On top sits a switchable **anime (cel + ink) / paint (Kuwahara + paper) screen shader**.
+
+**Live demo:** https://ftpud.github.io/crimson-doll-cloth/
+
+![Anime, paint and take-apart views](docs/screens-anime-paint-apart.png)
+
+Controls: drag to orbit, pinch to zoom. Buttons switch the screen style (Anime → Paint → off), the motion (Dance / Idle / your own Mixamo FBX), pause, slow-mo, physics on/off, wind, take-apart view, and an Outfit panel to hide hair, coat, sleeves, bow or ornaments and set how loose the cloth is.
+
+---
+
+## Repository layout
+
+```
+index.html              the whole runtime (three.js r160 from jsDelivr, no build step)
+assets/doll.glb         58 skinned parts (meshopt-compressed, textures per part)
+assets/dance01.glb      skeleton + Tripo "dance_01" clip (also the skeleton source)
+assets/idle.glb         Tripo "idle" clip
+tools/build.mjs         weight transfer: rigged whole model → segmented parts
+tools/*.mjs             inspection helpers (parts list, rig, animation)
+tools/contact-sheet.html  renders every part on its own tile (for categorising)
+docs/                   screenshots used here
+```
+
+---
+
+## Pipeline
+
+### 0. Input
+One front-facing, full-body character sheet on a plain background (A-pose works best). Everything below was driven through the **Tripo3D MCP server** (personal Tripo Studio account) from a Claude session; the same operations exist in the Tripo Studio UI and API.
+
+### 1. Upload the reference
+`tripo_create_image_upload_grant(content_type="image/png", size_bytes=<exact>)` → signed S3 URL, then a plain HTTP `PUT` with the returned headers:
+
+```bash
+curl -X PUT --data-binary @ref.png \
+  -H "Content-Length: <size>" -H "Content-Type: image/png" \
+  -H "If-None-Match: *" -H "X-Amz-Meta-Owner-User-Id: <id from grant>" \
+  "<upload_url>"
+```
+Network allowlist needed: `tripo-data.s3.us-west-2.amazonaws.com` (upload) and `*.tripo3d.com` (downloads).
+
+### 2. Image → textured model
+```
+tripo_image_to_model(
+  family="hd", model_version="v3.1-20260211",
+  image_key=<object_key>, texture=true, pbr=true, delight=true,
+  texture_quality="standard",   # 2K; plenty for phones
+  face_limit=80000)             # ~80k tris keeps phones smooth
+```
+~80 s. Result: one textured mesh. Preview:
+
+![Tripo preview](docs/tripo-preview.png)
+
+### 3. Rig for Mixamo animations
+```
+tripo_rig_model(source_model_id=<model>, topology="biped", spec="mixamo")
+```
+~20 s. Gives a 65-joint skeleton with `mixamorig:*` names, so Mixamo FBX animations map by bone name. Export it: `tripo_export_model(format="glb", texture_size=2048)` → `rigged.glb` (51.8k verts, 79k tris, one skinned mesh). The model faces **+X**, is **1.0 unit tall**, hips at `(0.119, 0.564, -0.018)`.
+
+### 4. Split into parts (hair / body / outfit)
+Generating hair, body and outfit as separate Tripo models from separate images does not line up (each generation has its own scale and pose). Segmenting the one model keeps every part in the same space:
+```
+tripo_segment_model(source_model_id=<textured model>, segmentation_granularity="detailed")
+tripo_export_model(source_model_id=<segmented model>, format="glb", texture_size=2048)  → seg.glb
+```
+Result: **58 meshes**, each with its own base colour / roughness-metal / normal textures (64–512 px). Crucially, **segment vertices coincide exactly with the rigged mesh's vertices** (max nearest distance 0.0000), which makes weight transfer lossless.
+
+(`tripo_split_image` was also tried; it only removes the background and does not separate garments, so it isn't used.)
+
+### 5. Categorise the parts
+`tools/contact-sheet.html` renders each part framed on its own tile:
+
+![Parts](docs/parts-contact-sheet.png)
+
+| Category | Part ids | Runtime treatment |
+|---|---|---|
+| hair (locks, ponytail, curls) | 0 1 3 8 18 19 20 22 24 25 34 35 36 37 38 42 48 49 50 53 54 55 | **cloth** + lock-vs-lock collision |
+| coat tails | 2 5 6 13 15 56 | **cloth** |
+| jacket (sleeves, shoulders, collar) | 4 9 14 26 33 39 41 44 57 | skinned |
+| headband & bow | 17 | rigid on one bone |
+| belts & ornaments | 23 30 32 40 43 45 51 52 | rigid on one bone |
+| body (face, bodysuit, legs, gloved arms) | 31 7 10 16 27 28 | skinned |
+| boots | 11 12 21 29 46 47 | skinned |
+
+The table lives in `tools/build.mjs` (`CAT`) and is written into each node's glTF `extras` as `{cat, pid}`.
+
+### 6. Animations
+Tripo presets retargeted onto the rigged model (each returns a skeleton-only GLB clip):
+```
+tripo_retarget_model(source_model_id=<rigged>, motion_source="preset", motion_id="preset:biped:dance_01")
+tripo_retarget_model(..., motion_id="preset:biped:idle")
+```
+`dance01.glb` doubles as the **skeleton source** at runtime (65 joints, inverse bind matrices).
+
+### 7. Weight transfer + packing (`tools/build.mjs`)
+```bash
+cd tools && npm install
+# put rigged.glb, seg.glb, dance01.glb in ../work/
+node build.mjs          # → ../assets/doll.glb
+```
+For every segment vertex: bake the node translation into the positions, find the nearest rigged vertex (uniform grid, 12 mm cells), copy its `JOINTS_0`/`WEIGHTS_0`, and **remap joint indices** from the rigged skin's joint order to `dance01.glb`'s joint order (matched by name). Then `prune → dedup → meshopt` and write `doll.glb` (3.1 MB).
+
+### 8. Runtime (`index.html`)
+**Skinning.** Each part becomes a `THREE.SkinnedMesh` bound (`bindMode="detached"`) to one shared `Skeleton` built from `dance01.glb`'s joints. The whole rig is rotated −90° (faces +Z), scaled ×1.65 (≈1.65 m) and offset so the hips sit over the origin. Accessories and the bow get all their weight moved onto their single most-weighted bone, so ornaments stay rigid.
+
+**Cloth (mesh-derived particle lattice).** For each cloth part:
+1. Voxel-cluster its vertices (4–4.5 cm cells) into particles; each particle takes the skin weights of the vertex nearest its centroid.
+2. Distance constraints between particles of the same part closer than 1.9 cells.
+3. Every vertex binds to its 3 nearest particles (inverse-distance weights) with a rest offset.
+4. Per tick (120 Hz fixed step): CPU-skin each particle to get its **animated target** `T` and 3×3 skin rotation `R` → Verlet integrate (gravity, damping 0.985, wind) → 3 constraint iterations with capsule collisions → pull toward `T` by a per-particle stiffness → final collision pass.
+   - Coat: pinned within 5 cm of the part's top (waistband), stiffness decays exponentially down the tail.
+   - Hair: pinned within 15 cm of the head centre, stiffness decays with distance from the scalp.
+5. Each frame vertices are rebuilt as `Σ wₖ (xₖ + Rₖ·offsetₖ)` and normals as `R·n_rest`, so cloth follows body rotation without shearing.
+
+**Hair self-collision.** Two layers:
+- *Layering constraints:* particle pairs from **different locks** that are within 1.6 cells at rest get a unilateral constraint: never closer than 0.8× rest distance, softly pulled back if farther than 2.2× rest. This keeps the front-to-back order of locks and gives the hair volume.
+- *Dynamic repulsion:* a spatial hash (2.2 cm cells) pushes apart any particles of different locks closer than 2.2 cm, once per tick.
+
+**Body colliders** are capsules rebuilt every tick from bone positions: pelvis, spine, chest, neck, head, thighs, shins, feet, upper arms, forearms (radii 3.6–9.5 cm). Coat collides with the legs, pelvis and forearms; hair with the head, neck, torso, pelvis and arms.
+
+**Screen shader.** The scene renders into a 4× MSAA half-float target with a depth texture (≤1.5× device pixel ratio), then one full-screen pass does ACES + sRGB and:
+- **Anime:** saturation boost, 4-band luminance posterisation (60% blend), ink outlines from depth Laplacian + alpha silhouette + colour Sobel.
+- **Paint:** 4-sector Kuwahara (7×7 taps), warm tint, paper grain and fibres, soft outlines.
+
+**Camera follow.** The dance travels, so the orbit target eases after the hips (XZ only).
+
+**Your own animation.** *Outfit → Load Mixamo .fbx* parses the file with `FBXLoader` in the browser and retargets by bone name: `q = q_restTarget · q_restSource⁻¹ · q_source`, hips translation scaled by the hips-height ratio.
+
+### 9. Hosting
+Static files only. GitHub Pages serves `.glb` with the right MIME type; `.nojekyll` disables Jekyll processing.
+
+---
+
+## Run locally
+```bash
+python3 -m http.server 8000   # then open http://localhost:8000
+```
+(Opening `index.html` from disk won't work: browsers block `fetch` from `file://`.)
+
+## Tuning knobs
+- Cloth looseness: Outfit slider (scales every particle's stiffness ×0.08–×12, log scale).
+- Particle cell size: `new ClothSet('coat', 0.045, …)` / `('hair', 0.04, …)`.
+- Pin zones and stiffness decay: `ClothSet.finalize()`.
+- Collider radii: `CAPS` table.
+- Shader: band count `floor(L*4.)`, Kuwahara step `px*1.05`, edge thresholds in the `smoothstep` calls.
+
+## Known limits
+- Collision is particle-vs-capsule and particle-vs-particle, not per triangle; very fast spins can still clip a little.
+- Parts hidden under clothing in the source model were not regenerated (`tripo_complete_model` could fill them), so taking the doll apart shows some open backs.
+- Paint mode is the most expensive setting on older phones (49 texture taps per pixel).
+
+## Credits
+3D model, textures, segmentation, rig and preset motions generated with [Tripo3D](https://www.tripo3d.ai). Rendering with [three.js](https://threejs.org). Character design from the author's own reference sheet.

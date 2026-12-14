@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Crimson doll cloth demo</title>
+<meta name="claude:search" content="A 3D WebGL demo of an anime-style doll in a black and crimson gothic outfit that dances, built from 58 separate textured parts. The coat tails and every lock of white hair are simulated cloth that swings and collides with the body. You can switch dances, load your own Mixamo FBX animation, add wind, take the doll apart and toggle outfit pieces.">
+<style>
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+html,body{margin:0;height:100%;overflow:hidden;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-user-select:none;user-select:none;background:radial-gradient(ellipse at 50% 38%,#efedf0 0%,#cbc7cd 58%,#9f99a3 100%)}
+#c{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.hud{position:fixed;left:14px;top:calc(env(safe-area-inset-top) + 12px);color:#2a1a1f;pointer-events:none}
+.hud h1{font-size:17px;margin:0;font-weight:800}
+.hud p{font-size:13px;margin:2px 0 0;opacity:.7}
+#load{position:fixed;inset:0;display:grid;place-items:center;color:#2a1a1f;font-size:15px;pointer-events:none;text-align:center}
+.bar{position:fixed;left:0;right:0;bottom:0;padding:8px 10px calc(env(safe-area-inset-bottom) + 12px);display:flex;gap:7px;justify-content:center;flex-wrap:wrap}
+.bar button,.bar select,.sheet button{appearance:none;-webkit-appearance:none;border:0;border-radius:999px;min-height:44px;padding:0 14px;font:600 14px system-ui,-apple-system,sans-serif;background:rgba(255,255,255,.92);color:#2a1a1f;box-shadow:0 2px 10px rgba(40,10,20,.18)}
+.bar select{padding-right:26px;background-image:linear-gradient(45deg,transparent 50%,#2a1a1f 50%),linear-gradient(135deg,#2a1a1f 50%,transparent 50%);background-position:calc(100% - 15px) 50%,calc(100% - 10px) 50%;background-size:5px 5px;background-repeat:no-repeat;font-size:16px}
+.bar button.on{background:#8e1b2c;color:#fff}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #8e1b2c;outline-offset:2px}
+.sheet{position:fixed;right:10px;left:10px;max-width:380px;margin-left:auto;bottom:calc(env(safe-area-inset-bottom) + 124px);background:rgba(255,255,255,.96);border-radius:18px;padding:12px 14px;box-shadow:0 8px 30px rgba(40,10,20,.25);display:none;color:#2a1a1f;max-height:60vh;overflow:auto}
+.sheet.open{display:block}
+.sheet h2{font-size:15px;margin:2px 0 6px}
+.sheet label{display:flex;align-items:center;gap:10px;min-height:38px;font-size:15px}
+.sheet input[type=checkbox]{width:20px;height:20px;accent-color:#8e1b2c}
+.sheet input[type=range]{flex:1;accent-color:#8e1b2c}
+.sheet small{opacity:.55;font-size:12px;margin-left:auto}
+.sheet .row{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.sheet .row button{background:#f1e8ea;box-shadow:none;font-size:13px;padding:0 12px}
+.sheet p{font-size:12px;opacity:.65;margin:4px 0}
+.label{position:fixed;left:0;top:0;font-size:12px;font-weight:700;color:#fff;background:rgba(142,27,44,.9);padding:3px 8px;border-radius:7px;pointer-events:none;white-space:nowrap;opacity:0}
+#err{position:fixed;left:10px;right:10px;top:70px;color:#8e1b2c;font-size:13px;white-space:pre-wrap}
+#fbx{display:none}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="load">Loading doll…</div>
+<div class="hud"><h1>Crimson doll</h1><p id="sub">Drag to orbit · pinch to zoom</p></div>
+<div id="labels"></div>
+<div class="sheet" id="sheet">
+  <h2>Outfit parts</h2>
+  <label><input type="checkbox" data-layer="hair" checked> Hair <small>cloth</small></label>
+  <label><input type="checkbox" data-layer="coat" checked> Coat tails <small>cloth</small></label>
+  <label><input type="checkbox" data-layer="jacket" checked> Jacket sleeves &amp; collar</label>
+  <label><input type="checkbox" data-layer="bow" checked> Headband &amp; bow</label>
+  <label><input type="checkbox" data-layer="acc" checked> Belts &amp; ornaments</label>
+  <h2 style="margin-top:10px">Cloth</h2>
+  <label>Loose <input type="range" id="loose" min="0" max="1" step="0.01" value="0.5"> Stiff</label>
+  <div class="row"><button id="reset">Reset cloth</button><button id="loadFbx">Load Mixamo .fbx</button></div>
+  <p>Any Mixamo animation exported as FBX works; the skeleton is Mixamo-compatible.</p>
+</div>
+<div class="bar">
+  <select id="motion" aria-label="Motion"><option value="dance01">Dance</option><option value="idle">Idle</option></select>
+  <button id="bStyle" class="on">Anime</button><button id="bPlay">Pause</button><button id="bSlow">Slow-mo</button><button id="bPhys" class="on">Physics</button><button id="bWind">Wind</button><button id="bExplode">Take apart</button><button id="bOutfit">Outfit</button>
+</div>
+<input type="file" id="fbx" accept=".fbx">
+<div id="err"></div>
+<script>window.addEventListener('error',e=>{document.getElementById('err').textContent='Error: '+(e.message||e)});window.addEventListener('unhandledrejection',e=>{document.getElementById('err').textContent='Error: '+(e.reason&&e.reason.message||e.reason)});</script>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+{
+const $=id=>document.getElementById(id);
+const PI=Math.PI, S=1.65;
+const Q=new URLSearchParams(location.search);
+
+// ---------- renderer ----------
+const renderer=new THREE.WebGLRenderer({canvas:$('c'),antialias:true,alpha:true,preserveDrawingBuffer:Q.has('test')});
+renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,2));
+renderer.setSize(innerWidth,innerHeight);
+renderer.toneMapping=THREE.ACESFilmicToneMapping; renderer.toneMappingExposure=1.05;
+renderer.shadowMap.enabled=true; renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+const scene=new THREE.Scene();
+const pmrem=new THREE.PMREMGenerator(renderer);
+scene.environment=pmrem.fromScene(new RoomEnvironment(renderer),0.04).texture;
+const camera=new THREE.PerspectiveCamera(32,innerWidth/innerHeight,0.05,50);
+const controls=new OrbitControls(camera,renderer.domElement);
+controls.enableDamping=true; controls.minDistance=0.6; controls.maxDistance=7; controls.maxPolarAngle=1.7;
+{const a=innerWidth/innerHeight,d=Math.max(3.4,0.66/(Math.tan(16*PI/180)*a));camera.position.set(d*0.25,1.05,d*0.97);}
+controls.target.set(0,0.8,0); controls.update();
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);});
+const sun=new THREE.DirectionalLight(0xffffff,1.6); sun.position.set(1.5,3.4,2.4); sun.castShadow=true;
+sun.shadow.mapSize.set(1024,1024); Object.assign(sun.shadow.camera,{left:-1.3,right:1.3,top:2.1,bottom:-0.3,near:0.5,far:9});
+sun.shadow.bias=-0.0005; sun.shadow.normalBias=0.02; scene.add(sun);
+scene.add(new THREE.HemisphereLight(0xffffff,0x6d6070,0.5));
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(10,10),new THREE.ShadowMaterial({opacity:0.25}));
+ground.rotation.x=-PI/2; ground.receiveShadow=true; scene.add(ground);
+
+// ---------- load ----------
+const loader=new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
+const prog={};
+const showProg=()=>{let a=0,b=0;for(const k in prog){a+=prog[k][0];b+=prog[k][1];}$('load').textContent=`Loading doll… ${(a/1048576).toFixed(1)} / ${(b/1048576||5.4).toFixed(1)} MB`;};
+const load=(u,size)=>new Promise((res,rej)=>{prog[u]=[0,size];loader.load(u,g=>{prog[u]=[size,size];showProg();res(g);},e=>{prog[u]=[e.loaded,e.total||size];showProg();},rej);});
+const [gD,gA,gI]=await Promise.all([load('assets/doll.glb',3109184),load('assets/dance01.glb',780356),load('assets/idle.glb',532200).catch(()=>null)]);
+$('load').textContent='Building cloth…';
+await new Promise(r=>setTimeout(r,30));
+
+// ---------- skeleton + parts ----------
+const root=new THREE.Group(); root.rotation.y=-PI/2; root.scale.setScalar(S); scene.add(root);
+const inner=new THREE.Group(); inner.position.set(-0.119,0,0.018); root.add(inner);
+inner.add(gA.scene);
+const joints=gA.parser.json.skins[0].joints;
+const bones=await Promise.all(joints.map(i=>gA.parser.getDependency('node',i)));
+const bone={}; for(const b of bones) bone[b.name]=b;
+const restQ={},restP={},restS={}; for(const b of bones){restQ[b.name]=b.quaternion.clone();restP[b.name]=b.position.clone();restS[b.name]=b.scale.clone();}
+const restPose=()=>{for(const b of bones){b.quaternion.copy(restQ[b.name]);b.position.copy(restP[b.name]);b.scale.copy(restS[b.name]);}};
+root.updateMatrixWorld(true);
+const skeleton=new THREE.Skeleton(bones);
+const B=n=>bone['mixamorig'+n];
+
+const parts=[]; // {mesh, cat, pid, center(local), off(local), base, cloth}
+const gparts=[]; gD.scene.traverse(o=>{if(o.isMesh)gparts.push(o);});
+gD.scene.updateMatrixWorld(true);
+for(const m of gparts){
+  const ud=Object.keys(m.userData).length?m.userData:(m.parent&&m.parent.userData)||{};
+  const cat=ud.cat||'body', pid=ud.pid??-1;
+  const mat=m.material; mat.envMapIntensity=0.9;
+  if(cat==='hair'||cat==='coat'||cat==='bow'||cat==='jacket') mat.side=THREE.DoubleSide;
+  if(cat==='acc'||cat==='bow'){const si=m.geometry.attributes.skinIndex,sw=m.geometry.attributes.skinWeight,tot={};
+    for(let i=0;i<si.count;i++)for(let j=0;j<4;j++){const b=si.getComponent(i,j);tot[b]=(tot[b]||0)+sw.getComponent(i,j);}
+    const best=+Object.keys(tot).sort((a,b)=>tot[b]-tot[a])[0];
+    const nI=new Uint16Array(si.count*4),nW=new Float32Array(si.count*4);for(let i=0;i<si.count;i++){nI[i*4]=best;nW[i*4]=1;}
+    m.geometry.setAttribute('skinIndex',new THREE.BufferAttribute(nI,4));m.geometry.setAttribute('skinWeight',new THREE.BufferAttribute(nW,4));}
+  const sm=new THREE.SkinnedMesh(m.geometry,mat);
+  m.matrixWorld.decompose(sm.position,sm.quaternion,sm.scale);
+  sm.castShadow=true; sm.receiveShadow=true; sm.frustumCulled=false;
+  inner.add(sm);
+  parts.push({mesh:sm,cat,pid,base:sm.position.clone()});
+}
+root.updateMatrixWorld(true);
+for(const p of parts){p.mesh.bindMode='detached';p.mesh.bind(skeleton,p.mesh.matrixWorld.clone());}
+
+// explode offsets (inner-local)
+const bodyC=new THREE.Vector3(0.119,0.55,-0.018);
+const box=new THREE.Box3(), tv=new THREE.Vector3(), tw=new THREE.Vector3();
+for(const p of parts){
+  box.setFromObject(p.mesh); const cw=box.getCenter(new THREE.Vector3());
+  p.centerW=cw.clone(); p.center=inner.worldToLocal(cw.clone());
+  const d=p.center.clone().sub(bodyC); d.y*=0.55; if(d.lengthSq()<1e-6)d.set(0,1,0); d.normalize();
+  const dist=({hair:0.3,coat:0.26,jacket:0.24,acc:0.2,bow:0.3,boots:0.14,body:0.12}[p.cat]||0.15)*0.62;
+  p.off=d.multiplyScalar(dist);
+  if(p.cat==='hair'||p.cat==='bow')p.off.y+=0.06;
+  if(p.pid===31)p.off.set(0.08,0.1,0);
+  tv.copy(p.center).add(p.off); p.offW=inner.localToWorld(tv.clone()).sub(cw);
+}
+
+// ---------- colliders (world, from bones) ----------
+const CAPS={
+  pelvis:['LeftUpLeg','RightUpLeg',0.08], spine:['Hips','Spine1',0.09], chest:['Spine1','Neck',0.095], neck:['Neck','Head',0.045],
+  head:['Head','HeadTop_End',0.09],
+  thighL:['LeftUpLeg','LeftLeg',0.066], thighR:['RightUpLeg','RightLeg',0.066],
+  shinL:['LeftLeg','LeftFoot',0.048], shinR:['RightLeg','RightFoot',0.048],
+  footL:['LeftFoot','LeftToeBase',0.045], footR:['RightFoot','RightToeBase',0.045],
+  uarmL:['LeftArm','LeftForeArm',0.04], uarmR:['RightArm','RightForeArm',0.04],
+  farmL:['LeftForeArm','LeftHand',0.036], farmR:['RightForeArm','RightHand',0.036],
+};
+const caps={};
+for(const k in CAPS){const [a,b,r]=CAPS[k];caps[k]={ba:B(a),bb:B(b),r,a:new THREE.Vector3(),b:new THREE.Vector3()};}
+function updateCaps(){for(const k in caps){const c=caps[k];c.ba.getWorldPosition(c.a);c.bb.getWorldPosition(c.b);}
+  // head: sphere-ish capsule around middle of head
+  const h=caps.head; tv.copy(h.a); h.a.lerpVectors(tv,h.b,0.3); h.b.lerpVectors(tv,h.b,0.6);}
+updateCaps();
+
+// ---------- cloth (mesh-derived particle lattice + skin-target attraction) ----------
+const wind=new THREE.Vector3();
+let looseK=1;
+class ClothSet{
+  constructor(kind,cell,colliders){this.kind=kind;this.cell=cell;this.cols=colliders.map(k=>caps[k]);this.parts=[];
+    this.tp=[];this.tJ=[];this.tW=[];this.tTop=[];this.tPart=[];this.cA=[];this.cB=[];this.cL=[];this.P=0;}
+  addPart(p){
+    const m=p.mesh,g=m.geometry,pa=g.attributes.position,na=g.attributes.normal,si=g.attributes.skinIndex,sw=g.attributes.skinWeight,N=pa.count;
+    const mw=m.matrixWorld,nm=new THREE.Matrix3().getNormalMatrix(mw);
+    const rp=new Float32Array(N*3),rn=new Float32Array(N*3);
+    for(let i=0;i<N;i++){tv.fromBufferAttribute(pa,i).applyMatrix4(mw);rp[i*3]=tv.x;rp[i*3+1]=tv.y;rp[i*3+2]=tv.z;
+      tw.fromBufferAttribute(na,i).applyMatrix3(nm).normalize();rn[i*3]=tw.x;rn[i*3+1]=tw.y;rn[i*3+2]=tw.z;}
+    const C=this.cell,cl=new Map(),key=(x,y,z)=>x+'|'+y+'|'+z;
+    for(let i=0;i<N;i++){const cx=Math.floor(rp[i*3]/C),cy=Math.floor(rp[i*3+1]/C),cz=Math.floor(rp[i*3+2]/C),k=key(cx,cy,cz);
+      let c=cl.get(k);if(!c)cl.set(k,c={x:0,y:0,z:0,n:0,vs:[],cx,cy,cz});c.x+=rp[i*3];c.y+=rp[i*3+1];c.z+=rp[i*3+2];c.n++;c.vs.push(i);}
+    const p0=this.P,pid=new Map();let top=-1e9;
+    for(const [k,c] of cl){const x=c.x/c.n,y=c.y/c.n,z=c.z/c.n;let best=c.vs[0],bd=1e9;
+      for(const i of c.vs){const d=(rp[i*3]-x)**2+(rp[i*3+1]-y)**2+(rp[i*3+2]-z)**2;if(d<bd){bd=d;best=i;}}
+      this.tp.push(x,y,z);for(let j=0;j<4;j++){this.tJ.push(si.getComponent(best,j));this.tW.push(sw.getComponent(best,j));}
+      pid.set(k,this.P);c.p=this.P;this.P++;top=Math.max(top,y);}
+    for(let i=p0;i<this.P;i++){this.tTop.push(top);this.tPart.push(this.parts.length);}
+    const tp=this.tp;
+    for(const [,c] of cl){const a=c.p;for(let dx=-2;dx<=2;dx++)for(let dy=-2;dy<=2;dy++)for(let dz=-2;dz<=2;dz++){
+      const b=pid.get(key(c.cx+dx,c.cy+dy,c.cz+dz));if(b===undefined||b<=a)continue;
+      const d=Math.hypot(tp[a*3]-tp[b*3],tp[a*3+1]-tp[b*3+1],tp[a*3+2]-tp[b*3+2]);if(d<C*1.9){this.cA.push(a);this.cB.push(b);this.cL.push(d);}}}
+    // bind each vertex to its 3 nearest particles of this part
+    const bi=new Int32Array(N*3),bw=new Float32Array(N*3),off=new Float32Array(N*9);
+    const cand=[];
+    for(let i=0;i<N;i++){const x=rp[i*3],y=rp[i*3+1],z=rp[i*3+2],cx=Math.floor(x/C),cy=Math.floor(y/C),cz=Math.floor(z/C);
+      cand.length=0;
+      for(let r=1;r<=3&&cand.length<3;r++){cand.length=0;for(let dx=-r;dx<=r;dx++)for(let dy=-r;dy<=r;dy++)for(let dz=-r;dz<=r;dz++){const b=pid.get(key(cx+dx,cy+dy,cz+dz));if(b!==undefined)cand.push(b);}}
+      const ds=cand.map(b=>[b,(tp[b*3]-x)**2+(tp[b*3+1]-y)**2+(tp[b*3+2]-z)**2]).sort((u,v)=>u[1]-v[1]).slice(0,3);
+      let sum=0;const ws=ds.map(([,d])=>1/(Math.sqrt(d)+0.004)**2);for(const w of ws)sum+=w;
+      for(let k=0;k<3;k++){const e=ds[k]||ds[0],b=e[0];bi[i*3+k]=b;bw[i*3+k]=(ds[k]?ws[k]:0)/sum;
+        off[i*9+k*3]=x-tp[b*3];off[i*9+k*3+1]=y-tp[b*3+1];off[i*9+k*3+2]=z-tp[b*3+2];}}
+    // display mesh in world space
+    const geo=new THREE.BufferGeometry();
+    const posA=new THREE.BufferAttribute(new Float32Array(N*3),3),norA=new THREE.BufferAttribute(new Float32Array(N*3),3);
+    posA.setUsage(THREE.DynamicDrawUsage);norA.setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute('position',posA);geo.setAttribute('normal',norA);geo.setAttribute('uv',g.attributes.uv);geo.setIndex(g.index);
+    const dm=new THREE.Mesh(geo,m.material);dm.frustumCulled=false;dm.castShadow=true;dm.receiveShadow=true;scene.add(dm);
+    m.visible=false;
+    p.cloth={set:this,dm,rp,rn,bi,bw,off,N};this.parts.push(p);
+  }
+  finalize(){
+    const P=this.P;this.rest=Float32Array.from(this.tp);this.x=Float32Array.from(this.tp);this.prev=Float32Array.from(this.tp);
+    this.T=new Float32Array(P*3);this.M=new Float32Array(P*12);this.J=Uint16Array.from(this.tJ);this.W=Float32Array.from(this.tW);
+    this.A=Int32Array.from(this.cA);this.Bc=Int32Array.from(this.cB);this.L=Float32Array.from(this.cL);
+    this.inv=new Float32Array(P);this.c=new Float32Array(P);
+    const hc=new THREE.Vector3();B('Head').getWorldPosition(hc);const ht=B('HeadTop_End').getWorldPosition(new THREE.Vector3());hc.lerp(ht,0.45);
+    for(let i=0;i<P;i++){const y=this.rest[i*3+1];let pin,c;
+      if(this.kind==='coat'){const d=this.tTop[i]-y;pin=d<0.05;c=0.05*Math.exp(-(d-0.05)/0.07)+0.003;}
+      else{const d=Math.hypot(this.rest[i*3]-hc.x,this.rest[i*3+1]-hc.y,this.rest[i*3+2]-hc.z)-0.15;pin=d<0;c=0.12*Math.exp(-d/0.1)+0.006;}
+      this.inv[i]=pin?0:1;this.c[i]=c;}
+    this.part=Int32Array.from(this.tPart);
+    if(this.self){ // inter-lock layering constraints (keep rest spacing/order between neighbouring locks)
+      const C=this.cell,g=new Map(),R=this.rest,key=(x,y,z)=>x+'|'+y+'|'+z,SA=[],SB=[],SN=[],SX=[];
+      for(let i=0;i<P;i++){const k=key(Math.floor(R[i*3]/C),Math.floor(R[i*3+1]/C),Math.floor(R[i*3+2]/C));let a=g.get(k);if(!a)g.set(k,a=[]);a.push(i);}
+      for(let i=0;i<P;i++){const cx=Math.floor(R[i*3]/C),cy=Math.floor(R[i*3+1]/C),cz=Math.floor(R[i*3+2]/C);
+        for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)for(let dz=-1;dz<=1;dz++){const L=g.get(key(cx+dx,cy+dy,cz+dz));if(!L)continue;
+          for(const j of L){if(j<=i||this.part[j]===this.part[i])continue;const d=Math.hypot(R[i*3]-R[j*3],R[i*3+1]-R[j*3+1],R[i*3+2]-R[j*3+2]);
+            if(d<C*1.6){SA.push(i);SB.push(j);SN.push(d*0.8);SX.push(d*2.2+0.01);}}}}
+      this.SA=Int32Array.from(SA);this.SB=Int32Array.from(SB);this.SN=Float32Array.from(SN);this.SX=Float32Array.from(SX);
+      this.HS=4096;this.head=new Int32Array(this.HS);this.next=new Int32Array(P);
+    }
+    delete this.tp;delete this.tJ;delete this.tW;delete this.tPart;
+  }
+  skin(){const bm=skeleton.boneMatrices,J=this.J,W=this.W,M=this.M,R=this.rest,T=this.T;
+    for(let p=0;p<this.P;p++){let a0=0,a1=0,a2=0,a3=0,a4=0,a5=0,a6=0,a7=0,a8=0,a9=0,a10=0,a11=0;
+      for(let k=0;k<4;k++){const w=W[p*4+k];if(!w)continue;const o=J[p*4+k]*16;
+        a0+=w*bm[o];a1+=w*bm[o+1];a2+=w*bm[o+2];a3+=w*bm[o+4];a4+=w*bm[o+5];a5+=w*bm[o+6];a6+=w*bm[o+8];a7+=w*bm[o+9];a8+=w*bm[o+10];a9+=w*bm[o+12];a10+=w*bm[o+13];a11+=w*bm[o+14];}
+      const m=p*12;M[m]=a0;M[m+1]=a1;M[m+2]=a2;M[m+3]=a3;M[m+4]=a4;M[m+5]=a5;M[m+6]=a6;M[m+7]=a7;M[m+8]=a8;M[m+9]=a9;M[m+10]=a10;M[m+11]=a11;
+      const x=R[p*3],y=R[p*3+1],z=R[p*3+2];T[p*3]=a0*x+a3*y+a6*z+a9;T[p*3+1]=a1*x+a4*y+a7*z+a10;T[p*3+2]=a2*x+a5*y+a8*z+a11;}}
+  snap(){this.x.set(this.T);this.prev.set(this.T);}
+  step(dt,t){
+    const x=this.x,q=this.prev,T=this.T,inv=this.inv,c=this.c,P=this.P,dt2=dt*dt,gy=-9.8*dt2,ws=dt2*(this.kind==='hair'?1.3:1),hw=wind.lengthSq()>0;
+    const k=looseK;
+    for(let i=0;i<P;i++){const i3=i*3;
+      if(!inv[i]){q[i3]=x[i3];q[i3+1]=x[i3+1];q[i3+2]=x[i3+2];x[i3]=T[i3];x[i3+1]=T[i3+1];x[i3+2]=T[i3+2];continue;}
+      const px=x[i3],py=x[i3+1],pz=x[i3+2];let vx=(px-q[i3])*0.985,vy=(py-q[i3+1])*0.985,vz=(pz-q[i3+2])*0.985;
+      q[i3]=px;q[i3+1]=py;q[i3+2]=pz;const g=hw?0.6+0.4*Math.sin(px*9+pz*7+t*5+i*0.31):0;
+      x[i3]=px+vx+wind.x*ws*g;x[i3+1]=py+vy+gy+wind.y*ws*g;x[i3+2]=pz+vz+wind.z*ws*g;}
+    const A=this.A,Bc=this.Bc,L=this.L,n=A.length;
+    for(let it=0;it<3;it++){
+      for(let j=0;j<n;j++){const a=A[j],b=Bc[j],wa=inv[a],wb=inv[b],s=wa+wb;if(!s)continue;const a3=a*3,b3=b*3;
+        const dx=x[b3]-x[a3],dy=x[b3+1]-x[a3+1],dz=x[b3+2]-x[a3+2],d=Math.sqrt(dx*dx+dy*dy+dz*dz);if(d<1e-9)continue;
+        const f=(d-L[j])/(d*s);x[a3]+=dx*f*wa;x[a3+1]+=dy*f*wa;x[a3+2]+=dz*f*wa;x[b3]-=dx*f*wb;x[b3+1]-=dy*f*wb;x[b3+2]-=dz*f*wb;}
+      if(this.self)this.layers();
+      this.collide();}
+    if(this.self)this.repel();
+    for(let i=0;i<P;i++){if(!inv[i])continue;const i3=i*3,s=Math.min(1,c[i]*k);
+      x[i3]+=(T[i3]-x[i3])*s;x[i3+1]+=(T[i3+1]-x[i3+1])*s;x[i3+2]+=(T[i3+2]-x[i3+2])*s;if(x[i3+1]<0.006)x[i3+1]=0.006;}
+    this.collide();
+  }
+  layers(){const x=this.x,inv=this.inv,A=this.SA,Bb=this.SB,N=this.SN,X=this.SX;
+    for(let j=0;j<A.length;j++){const a=A[j],b=Bb[j],wa=inv[a],wb=inv[b],s=wa+wb;if(!s)continue;const a3=a*3,b3=b*3;
+      const dx=x[b3]-x[a3],dy=x[b3+1]-x[a3+1],dz=x[b3+2]-x[a3+2],d=Math.sqrt(dx*dx+dy*dy+dz*dz);if(d<1e-9)continue;
+      let f=0;if(d<N[j])f=(d-N[j])/(d*s);else if(d>X[j])f=(d-X[j])/(d*s)*0.25;else continue;
+      x[a3]+=dx*f*wa;x[a3+1]+=dy*f*wa;x[a3+2]+=dz*f*wa;x[b3]-=dx*f*wb;x[b3+1]-=dy*f*wb;x[b3+2]-=dz*f*wb;}}
+  repel(){ // dynamic lock-vs-lock collision via spatial hash
+    const x=this.x,inv=this.inv,P=this.P,part=this.part,R=0.022,R2=R*R,HS=this.HS,head=this.head,next=this.next;head.fill(-1);
+    const h=(ix,iy,iz)=>((ix*73856093)^(iy*19349663)^(iz*83492791))&(HS-1);
+    for(let i=0;i<P;i++){const k=h(Math.floor(x[i*3]/R),Math.floor(x[i*3+1]/R),Math.floor(x[i*3+2]/R));next[i]=head[k];head[k]=i;}
+    for(let i=0;i<P;i++){const i3=i*3,cx=Math.floor(x[i3]/R),cy=Math.floor(x[i3+1]/R),cz=Math.floor(x[i3+2]/R);
+      for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)for(let dz=-1;dz<=1;dz++){
+        for(let j=head[h(cx+dx,cy+dy,cz+dz)];j>=0;j=next[j]){if(j<=i||part[j]===part[i])continue;const wa=inv[i],wb=inv[j],s=wa+wb;if(!s)continue;
+          const j3=j*3,ex=x[j3]-x[i3],ey=x[j3+1]-x[i3+1],ez=x[j3+2]-x[i3+2],d2=ex*ex+ey*ey+ez*ez;if(d2>=R2||d2<1e-12)continue;
+          const d=Math.sqrt(d2),f=(d-R)/(d*s)*0.5;x[i3]+=ex*f*wa;x[i3+1]+=ey*f*wa;x[i3+2]+=ez*f*wa;x[j3]-=ex*f*wb;x[j3+1]-=ey*f*wb;x[j3+2]-=ez*f*wb;}}}}
+  collide(){const x=this.x,inv=this.inv,P=this.P;
+    for(const c of this.cols){const r=c.r+0.008,r2=r*r,ax=c.a.x,ay=c.a.y,az=c.a.z,bx=c.b.x-ax,by=c.b.y-ay,bz=c.b.z-az,ll=bx*bx+by*by+bz*bz,il=ll>1e-9?1/ll:0;
+      for(let i=0;i<P;i++){if(!inv[i])continue;const i3=i*3,px=x[i3]-ax,py=x[i3+1]-ay,pz=x[i3+2]-az;let t=(px*bx+py*by+pz*bz)*il;t=t<0?0:t>1?1:t;
+        const dx=px-bx*t,dy=py-by*t,dz=pz-bz*t,d2=dx*dx+dy*dy+dz*dz;if(d2<r2&&d2>1e-12){const d=Math.sqrt(d2),f=(r-d)/d;x[i3]+=dx*f;x[i3+1]+=dy*f;x[i3+2]+=dz*f;}}}}
+  draw(e){const X=this.x,M=this.M;
+    for(const p of this.parts){if(!p.mesh.userData.on){p.cloth.dm.visible=false;continue;}p.cloth.dm.visible=true;
+      const {dm,rn,bi,bw,off,N}=p.cloth,pa=dm.geometry.attributes.position.array,na=dm.geometry.attributes.normal.array;
+      const ox=p.offW.x*e,oy=p.offW.y*e,oz=p.offW.z*e;
+      for(let i=0;i<N;i++){let vx=0,vy=0,vz=0;
+        for(let k=0;k<3;k++){const w=bw[i*3+k];if(!w)continue;const b=bi[i*3+k],m=b*12,o=i*9+k*3,fx=off[o],fy=off[o+1],fz=off[o+2];
+          vx+=w*(X[b*3]+M[m]*fx+M[m+3]*fy+M[m+6]*fz);vy+=w*(X[b*3+1]+M[m+1]*fx+M[m+4]*fy+M[m+7]*fz);vz+=w*(X[b*3+2]+M[m+2]*fx+M[m+5]*fy+M[m+8]*fz);}
+        pa[i*3]=vx+ox;pa[i*3+1]=vy+oy;pa[i*3+2]=vz+oz;
+        const m=bi[i*3]*12,nx=rn[i*3],ny=rn[i*3+1],nz=rn[i*3+2];
+        na[i*3]=M[m]*nx+M[m+3]*ny+M[m+6]*nz;na[i*3+1]=M[m+1]*nx+M[m+4]*ny+M[m+7]*nz;na[i*3+2]=M[m+2]*nx+M[m+5]*ny+M[m+8]*nz;}
+      dm.geometry.attributes.position.needsUpdate=true;dm.geometry.attributes.normal.needsUpdate=true;}}
+}
+const coatSet=new ClothSet('coat',0.045,['pelvis','spine','thighL','thighR','shinL','shinR','footL','footR','farmL','farmR']);
+const hairSet=new ClothSet('hair',0.04,['head','neck','chest','spine','pelvis','uarmL','uarmR','farmL','farmR']);hairSet.self=true;
+for(const p of parts){p.mesh.userData.on=true;if(p.cat==='coat')coatSet.addPart(p);else if(p.cat==='hair')hairSet.addPart(p);}
+coatSet.finalize();hairSet.finalize();
+const sets=[coatSet,hairSet];
+console.log('particles',coatSet.P,hairSet.P,'constraints',coatSet.A.length,hairSet.A.length,'layer',hairSet.SA.length);
+
+// ---------- animation ----------
+const mixer=new THREE.AnimationMixer(gA.scene);
+const clips={dance01:gA.animations[0]};
+if(gI&&gI.animations[0])clips.idle=gI.animations[0]; else $('motion').querySelector('[value=idle]').remove();
+let action=null;
+function play(name){const c=clips[name];if(!c)return;const a=mixer.clipAction(c);a.reset();a.play();if(action&&action!==a)a.crossFadeFrom(action,0.4,false);action=a;}
+play('dance01');
+
+const st={play:true,slow:false,phys:true,wind:false,explode:false};
+let ex=0,simT=0,needSnap=true;
+const DT=1/120;
+function tick(){
+  simT+=DT;
+  ex+=((st.explode?1:0)-ex)*Math.min(1,DT*4);if(!st.explode&&ex<0.002)ex=0;
+  if(ex>0){restPose();}
+  else if(st.play)mixer.update(DT*(st.slow?0.35:1));
+  root.updateMatrixWorld(true);skeleton.update();updateCaps();
+  if(st.wind){const g=0.55+0.45*Math.sin(simT*1.3)*Math.sin(simT*0.53+1);wind.set(1,0.08,-0.5).normalize().multiplyScalar(7*g);}else wind.set(0,0,0);
+  for(const s of sets){s.skin();if(needSnap||!st.phys||ex>0)s.snap();else s.step(DT,simT);}
+  needSnap=false;
+}
+for(let i=0;i<60;i++)tick();
+
+// ---------- labels ----------
+const LAB={31:'Head',0:'Hair',1:'Ponytail',7:'Bodysuit',10:'Leg',27:'Arm',11:'Boot',4:'Sleeve',2:'Coat tail',17:'Headband & bow',30:'Belt'};
+const labels=[];for(const p of parts)if(LAB[p.pid]){const d=document.createElement('div');d.className='label';d.textContent=LAB[p.pid];$('labels').appendChild(d);labels.push({p,d});}
+
+// ---------- camera follow ----------
+const hipW=new THREE.Vector3(),fol=new THREE.Vector3();B('Hips').getWorldPosition(fol);fol.y=0;
+function follow(){B('Hips').getWorldPosition(hipW);hipW.y=0;const dx=(hipW.x-fol.x)*0.06,dz=(hipW.z-fol.z)*0.06;fol.x+=dx;fol.z+=dz;
+  camera.position.x+=dx;camera.position.z+=dz;controls.target.x+=dx;controls.target.z+=dz;sun.position.x+=dx;sun.position.z+=dz;sun.target.position.x+=dx;sun.target.position.z+=dz;sun.target.updateMatrixWorld();}
+scene.add(sun.target);
+
+// ---------- anime / paint screen shader ----------
+const rt=new THREE.WebGLRenderTarget(2,2,{samples:4,type:THREE.HalfFloatType});
+rt.depthTexture=new THREE.DepthTexture(2,2);
+const pm=new THREE.ShaderMaterial({
+  uniforms:{tC:{value:rt.texture},tD:{value:rt.depthTexture},res:{value:new THREE.Vector2(2,2)},mode:{value:1},near:{value:camera.near},far:{value:camera.far},exposure:{value:1.05}},
+  vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}',
+  fragmentShader:`#include <packing>
+uniform sampler2D tC;uniform sampler2D tD;uniform vec2 res;uniform int mode;uniform float near,far,exposure;varying vec2 vUv;
+vec3 RRT(vec3 v){vec3 a=v*(v+0.0245786)-0.000090537;vec3 b=v*(0.983729*v+0.4329510)+0.238081;return a/b;}
+vec3 aces(vec3 c){const mat3 I=mat3(vec3(0.59719,0.07600,0.02840),vec3(0.35458,0.90834,0.13383),vec3(0.04823,0.01566,0.83777));
+ const mat3 O=mat3(vec3(1.60475,-0.10208,-0.00327),vec3(-0.53108,1.10813,-0.07276),vec3(-0.07367,-0.00605,1.07602));
+ c*=exposure/0.6;c=I*c;c=RRT(c);c=O*c;return clamp(c,0.,1.);}
+vec3 srgb(vec3 c){return mix(c*12.92,1.055*pow(c,vec3(1./2.4))-0.055,step(0.0031308,c));}
+vec4 S(vec2 uv){vec4 c=texture2D(tC,uv);if(c.a<1e-4)return vec4(0.);return vec4(srgb(aces(c.rgb/c.a))*c.a,c.a);}
+float D(vec2 uv){return -perspectiveDepthToViewZ(texture2D(tD,uv).x,near,far);}
+float lum(vec3 c){return dot(c,vec3(.299,.587,.114));}
+vec3 sat(vec3 c,float s){return mix(vec3(lum(c)),c,s);}
+float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+void main(){
+ vec2 px=1./res;float th=clamp(res.y/1100.,1.,2.);vec2 o=px*th;
+ vec4 b=S(vUv);
+ float dc=D(vUv),dl=D(vUv-vec2(o.x,0.)),dr=D(vUv+vec2(o.x,0.)),du=D(vUv+vec2(0.,o.y)),dd=D(vUv-vec2(0.,o.y));
+ float lap=(abs(dl+dr-2.*dc)+abs(du+dd-2.*dc))/max(dc,.05);
+ float eD=smoothstep(.012,.045,lap)*step(dc,far*0.9);
+ vec4 sl=S(vUv-vec2(o.x,0.)),sr=S(vUv+vec2(o.x,0.)),su=S(vUv+vec2(0.,o.y)),sd=S(vUv-vec2(0.,o.y));
+ float eA=clamp((abs(sl.a-sr.a)+abs(su.a-sd.a))*1.2,0.,1.);
+ float eC=smoothstep(.16,.32,length(vec2(lum(sr.rgb)-lum(sl.rgb),lum(su.rgb)-lum(sd.rgb))));
+ vec3 ink=vec3(.13,.05,.07);
+ vec4 res4;
+ if(mode==1){
+  float a=b.a;vec3 c=a>1e-4?b.rgb/a:vec3(0.);
+  c=sat(c,1.22);float L=lum(c);float Lq=(floor(L*4.)+.55)/4.;c=mix(c,c*clamp(Lq/max(L,.03),0.,1.6),.6);
+  float e=clamp(max(max(eD,eA),eC*.55),0.,1.);
+  c=mix(c,ink,e*.92);a=max(a,eA*.95);
+  res4=vec4(c*a,a);
+ }else{
+  vec2 st=px*1.05;vec4 m0=vec4(0.),m1=vec4(0.),m2=vec4(0.),m3=vec4(0.);vec3 s0=vec3(0.),s1=vec3(0.),s2=vec3(0.),s3=vec3(0.);
+  for(int j=-3;j<=3;j++)for(int i=-3;i<=3;i++){vec4 c=S(vUv+vec2(float(i),float(j))*st);vec3 cc=c.rgb*c.rgb;
+   if(i<=0&&j<=0){m0+=c;s0+=cc;} if(i>=0&&j<=0){m1+=c;s1+=cc;} if(i<=0&&j>=0){m2+=c;s2+=cc;} if(i>=0&&j>=0){m3+=c;s3+=cc;}}
+  m0/=16.;m1/=16.;m2/=16.;m3/=16.;
+  vec3 v0=s0/16.-m0.rgb*m0.rgb,v1=s1/16.-m1.rgb*m1.rgb,v2=s2/16.-m2.rgb*m2.rgb,v3=s3/16.-m3.rgb*m3.rgb;
+  float q0=v0.r+v0.g+v0.b,q1=v1.r+v1.g+v1.b,q2=v2.r+v2.g+v2.b,q3=v3.r+v3.g+v3.b;
+  vec4 k=m0;float qm=q0;if(q1<qm){qm=q1;k=m1;}if(q2<qm){qm=q2;k=m2;}if(q3<qm){qm=q3;k=m3;}
+  float a=k.a;vec3 c=a>1e-4?k.rgb/a:vec3(0.);
+  c=sat(c,1.12);c=mix(c,c*vec3(1.03,1.0,.95),.5);
+  vec2 f=gl_FragCoord.xy;float g=hash(floor(f/1.5));float fib=sin(f.x*.045+sin(f.y*.021)*3.)*.5+.5;
+  c*=.93+.05*g+.03*fib;
+  float e=clamp(max(eD*.7,eA*.8),0.,1.);c=mix(c,vec3(.22,.1,.12),e*.55);a=max(a,eA*.5);
+  res4=vec4(c*a,a);
+ }
+ gl_FragColor=res4;
+}`,
+  depthTest:false,depthWrite:false,blending:THREE.NoBlending});
+const pscene=new THREE.Scene(),pcam=new THREE.OrthographicCamera(-1,1,1,-1,0,1);
+const pquad=new THREE.Mesh(new THREE.PlaneGeometry(2,2),pm);pquad.frustumCulled=false;pscene.add(pquad);
+let style=1;
+function sizeRT(){const pr=Math.min(window.devicePixelRatio||1,1.5);const w=Math.floor(innerWidth*pr),h=Math.floor(innerHeight*pr);rt.setSize(w,h);pm.uniforms.res.value.set(w,h);}
+sizeRT();addEventListener('resize',sizeRT);
+function draw(){
+  if(!style){renderer.render(scene,camera);return;}
+  pm.uniforms.mode.value=style;
+  renderer.setRenderTarget(rt);renderer.setClearColor(0x000000,0);renderer.clear();renderer.render(scene,camera);
+  renderer.setRenderTarget(null);renderer.clear();renderer.render(pscene,pcam);
+}
+// ---------- loop ----------
+let last=performance.now(),acc=0;
+function frame(now){
+  requestAnimationFrame(frame);
+  acc+=Math.min((now-last)/1000,0.1);last=now;
+  let n=0;while(acc>=DT&&n<4){tick();acc-=DT;n++;}if(n===4)acc=0;
+  const e=ex*ex*(3-2*ex);
+  for(const p of parts){p.mesh.position.copy(p.base).addScaledVector(p.off,e);}
+  for(const s of sets)s.draw(e);
+  follow();controls.update();draw();
+  for(const {p,d} of labels){if(ex<0.05||!p.mesh.userData.on){d.style.opacity=0;continue;}
+    tv.copy(p.centerW).addScaledVector(p.offW,e).project(camera);
+    d.style.opacity=Math.min(1,(ex-0.05)*3);d.style.transform=`translate(${(tv.x*.5+.5)*innerWidth}px,${(-tv.y*.5+.5)*innerHeight}px) translate(-50%,-50%)`;}
+}
+$('load').remove();
+requestAnimationFrame(frame);
+window.__ready=true;
+window.__test=(sec)=>{for(let i=0;i<sec*120;i++){tick();if(i%4==0)follow();}controls.update();const e=ex*ex*(3-2*ex);for(const p of parts)p.mesh.position.copy(p.base).addScaledVector(p.off,e);for(const s of sets)s.draw(e);draw();return [coatSet.P,hairSet.P];};
+window.__st=st;window.__style=v=>{style=v;};window.__cam=camera;window.__controls=controls;
+
+// ---------- UI ----------
+const tog=(id,key,on,off,fn)=>$(id).addEventListener('click',()=>{st[key]=!st[key];$(id).classList.toggle('on',key==='play'?!st[key]:st[key]);if(on)$(id).textContent=st[key]?on:off;if(fn)fn();});
+tog('bPlay','play','Pause','Play');$('bPlay').classList.remove('on');
+tog('bSlow','slow');
+tog('bPhys','phys',null,null,()=>{needSnap=true;});
+tog('bWind','wind');
+tog('bExplode','explode','Assemble','Take apart',()=>{if(!st.explode)needSnap=true;});
+$('bStyle').addEventListener('click',()=>{style=(style+1)%3;$('bStyle').textContent=['Style off','Anime','Paint'][style];$('bStyle').classList.toggle('on',style>0);});
+$('bOutfit').addEventListener('click',()=>{const o=$('sheet').classList.toggle('open');$('bOutfit').classList.toggle('on',o);});
+$('motion').addEventListener('change',e=>{play(e.target.value);});
+for(const box of document.querySelectorAll('[data-layer]'))box.addEventListener('change',()=>{for(const p of parts)if(p.cat===box.dataset.layer){p.mesh.userData.on=box.checked;if(!p.cloth)p.mesh.visible=box.checked;}});
+$('loose').addEventListener('input',e=>{looseK=Math.pow(10,(+e.target.value-0.5)*2.2);});
+$('reset').addEventListener('click',()=>{needSnap=true;});
+$('loadFbx').addEventListener('click',()=>$('fbx').click());
+$('fbx').addEventListener('change',async e=>{
+  const f=e.target.files[0];if(!f)return;$('sub').textContent='Reading '+f.name+'…';
+  try{
+    const {FBXLoader}=await import('three/addons/loaders/FBXLoader.js');
+    const fbx=new FBXLoader().parse(await f.arrayBuffer(),'');
+    const clip=fbx.animations[0];if(!clip)throw new Error('No animation in this file');
+    const src={};fbx.traverse(o=>{if(o.isBone||o.type==='Object3D')src[o.name]=src[o.name]||o;});
+    const sh=src.mixamorigHips,th=B('Hips');const scale=sh&&sh.position.y?th.position.y/sh.position.y:0.01;
+    const q0=new THREE.Quaternion(),q1=new THREE.Quaternion(),qs=new THREE.Quaternion();
+    const tracks=[];
+    for(const t of clip.tracks){const [name,prop]=t.name.split('.');const tb=bone[name];if(!tb)continue;
+      if(prop==='quaternion'){const sb=src[name];qs.copy(sb?sb.quaternion:new THREE.Quaternion()).invert();const v=t.values.slice();
+        for(let i=0;i<v.length;i+=4){q1.fromArray(v,i);q0.copy(restQ[name]).multiply(qs).multiply(q1);q0.toArray(v,i);}
+        tracks.push(new THREE.QuaternionKeyframeTrack(t.name,t.times,v));}
+      else if(prop==='position'&&name==='mixamorigHips'){const v=t.values.map(x=>x*scale);tracks.push(new THREE.VectorKeyframeTrack(t.name,t.times,v));}}
+    if(!tracks.length)throw new Error('Bone names do not match a Mixamo skeleton');
+    const nm='fbx'+Date.now();clips[nm]=new THREE.AnimationClip(f.name,clip.duration,tracks);
+    const o=document.createElement('option');o.value=nm;o.textContent=f.name.replace(/\.fbx$/i,'').slice(0,18);$('motion').appendChild(o);$('motion').value=nm;
+    play(nm);$('sub').textContent='Playing '+f.name;
+  }catch(err){$('sub').textContent='Could not load: '+err.message;}
+  e.target.value='';
+});
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,13 @@
+{
+  "name": "crimson-doll-tools",
+  "private": true,
+  "type": "module",
+  "scripts": { "build": "node build.mjs" },
+  "dependencies": {
+    "@gltf-transform/core": "^4.0.0",
+    "@gltf-transform/extensions": "^4.0.0",
+    "@gltf-transform/functions": "^4.0.0",
+    "meshoptimizer": "^0.21.0",
+    "three": "0.160.0"
+  }
+}
