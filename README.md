@@ -99,7 +99,7 @@ Result: **58 meshes**, each with its own base colour / roughness-metal / normal 
 | body (face, bodysuit, legs, gloved arms) | 31 7 10 16 27 28 | skinned |
 | boots | 11 12 21 29 46 47 | skinned |
 
-The table lives in `tools/build.mjs` (`CAT`) and is written into each node's glTF `extras` as `{cat, pid}`.
+The table lives in `tools/build2.mjs` (`CAT`) and is written into each node's glTF `extras` as `{cat, pid}`.
 
 ### 6. Animations
 Tripo presets retargeted onto the rigged model (each returns a skeleton-only GLB clip):

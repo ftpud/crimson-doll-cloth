@@ -427,7 +427,7 @@ $('load').remove();
 requestAnimationFrame(frame);
 window.__ready=true;
 window.__test=(sec)=>{for(let i=0;i<sec*120;i++){tick();if(i%4==0)follow();}controls.update();const e=ex*ex*(3-2*ex);for(const p of parts)p.mesh.position.copy(p.base).addScaledVector(p.off,e);for(const s of sets)s.draw(e);draw();return [coatSet.P,hairSet.P];};
-window.__st=st;window.__parts=parts;window.__rest=restPose;window.__style=v=>{style=v;};window.__cam=camera;window.__controls=controls;
+window.__st=st;window.__style=v=>{style=v;};window.__cam=camera;window.__controls=controls;
 
 // ---------- UI ----------
 const tog=(id,key,on,off,fn)=>$(id).addEventListener('click',()=>{st[key]=!st[key];$(id).classList.toggle('on',key==='play'?!st[key]:st[key]);if(on)$(id).textContent=st[key]?on:off;if(fn)fn();});
