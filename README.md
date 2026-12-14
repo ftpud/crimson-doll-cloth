@@ -123,7 +123,7 @@ Segmentation gives every part its own tiny texture (64–512 px), which blurs th
 `tools/eyeprobe2.mjs` lists which parts/vertices sit over each eye, useful when tuning step 3.
 
 ### 8. Runtime (`index.html`)
-**Scalp underlay.** For each hair lock, the triangles within 21 cm of the head centre are duplicated as a rigid skinned mesh pushed 5 mm inward along the normals, so gaps between swinging locks show hair rather than see-through holes.
+**Hair underlay.** Every hair lock is also drawn as a rigid skinned copy pushed 8 mm inward along its normals, an inner layer of hair that follows the body but not the physics, so gaps between swinging locks (scalp or back) show hair rather than see-through holes.
 
 **Cache busting.** Assets are loaded as `assets/*.glb?v=N`; bump `N` whenever a model file changes so phones don't mix a new page with old cached models.
 
@@ -141,7 +141,7 @@ Segmentation gives every part its own tiny texture (64–512 px), which blurs th
 5. Each frame vertices are rebuilt as `Σ wₖ (xₖ + Rₖ·offsetₖ)` and normals as `R·n_rest`, so cloth follows body rotation without shearing.
 
 **Hair self-collision.** Two layers:
-- *Layering constraints:* particle pairs from **different locks** that are within 1.6 cells at rest get a unilateral constraint: never closer than 0.8× rest distance, softly pulled back if farther than 2.2× rest. This keeps the front-to-back order of locks and gives the hair volume.
+- *Layering constraints:* particle pairs from **different locks** that are within 1.6 cells at rest get a unilateral constraint: never closer than 0.8× rest distance, pulled back (70% per iteration) if farther than 1.35× rest + 4 mm. This keeps the front-to-back order of locks and gives the hair volume.
 - *Dynamic repulsion:* a spatial hash (2.2 cm cells) pushes apart any particles of different locks closer than 2.2 cm, once per tick.
 
 **Body colliders** are capsules rebuilt every tick from bone positions: pelvis, spine, chest, neck, head, thighs, shins, feet, upper arms, forearms (radii 3.6–9.5 cm). Coat collides with the legs, pelvis and forearms; hair with the head, neck, torso, pelvis and arms.

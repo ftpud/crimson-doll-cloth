@@ -96,7 +96,7 @@ const loader=new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
 const prog={};
 const showProg=()=>{let a=0,b=0;for(const k in prog){a+=prog[k][0];b+=prog[k][1];}$('load').textContent=`Loading doll… ${(a/1048576).toFixed(1)} / ${(b/1048576||5.4).toFixed(1)} MB`;};
 const load=(u,size)=>new Promise((res,rej)=>{prog[u]=[0,size];loader.load(u,g=>{prog[u]=[size,size];showProg();res(g);},e=>{prog[u]=[e.loaded,e.total||size];showProg();},rej);});
-const [gD,gA,gI]=await Promise.all([load('assets/doll.glb?v=5',3329132),load('assets/dance01.glb?v=5',780356),load('assets/idle.glb?v=5',532200).catch(()=>null)]);
+const [gD,gA,gI]=await Promise.all([load('assets/doll.glb?v=6',3329132),load('assets/dance01.glb?v=6',780356),load('assets/idle.glb?v=6',532200).catch(()=>null)]);
 $('load').textContent='Building cloth…';
 await new Promise(r=>setTimeout(r,30));
 
@@ -139,12 +139,12 @@ for(const p of parts){p.mesh.bindMode='detached';p.mesh.bind(skeleton,p.mesh.mat
 // rigid scalp underlay: a fixed, slightly shrunk copy of the hair near the head, so gaps between
 // swinging cloth locks show hair instead of see-through holes
 {const hc=new THREE.Vector3();B('Head').getWorldPosition(hc);hc.lerp(B('HeadTop_End').getWorldPosition(new THREE.Vector3()),0.45);
- const R=0.21,v=new THREE.Vector3(),n=new THREE.Vector3();
+ const R=2.0,v=new THREE.Vector3(),n=new THREE.Vector3();
  for(const p of parts){if(p.cat!=='hair')continue;const sm=p.mesh,g=sm.geometry,pa=g.attributes.position,na=g.attributes.normal,ix=g.index.array,mw=sm.matrixWorld;
    const near=new Uint8Array(pa.count);for(let i=0;i<pa.count;i++)near[i]=v.fromBufferAttribute(pa,i).applyMatrix4(mw).distanceTo(hc)<R?1:0;
    const keep=[];for(let t=0;t<ix.length;t+=3)if(near[ix[t]]&&near[ix[t+1]]&&near[ix[t+2]])keep.push(ix[t],ix[t+1],ix[t+2]);
    if(keep.length<30)continue;
-   const k=0.005/(S*sm.scale.x),P=new Float32Array(pa.count*3),N=new Float32Array(pa.count*3);
+   const k=0.008/(S*sm.scale.x),P=new Float32Array(pa.count*3),N=new Float32Array(pa.count*3);
    for(let i=0;i<pa.count;i++){v.fromBufferAttribute(pa,i);n.fromBufferAttribute(na,i).normalize();v.addScaledVector(n,-k);P.set([v.x,v.y,v.z],i*3);N.set([n.x,n.y,n.z],i*3);}
    const g2=new THREE.BufferGeometry();g2.setAttribute('position',new THREE.BufferAttribute(P,3));g2.setAttribute('normal',new THREE.BufferAttribute(N,3));
    for(const a of ['uv','skinIndex','skinWeight'])g2.setAttribute(a,g.attributes[a]);g2.setIndex(keep);
@@ -242,7 +242,7 @@ class ClothSet{
       for(let i=0;i<P;i++){const cx=Math.floor(R[i*3]/C),cy=Math.floor(R[i*3+1]/C),cz=Math.floor(R[i*3+2]/C);
         for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++)for(let dz=-1;dz<=1;dz++){const L=g.get(key(cx+dx,cy+dy,cz+dz));if(!L)continue;
           for(const j of L){if(j<=i||this.part[j]===this.part[i])continue;const d=Math.hypot(R[i*3]-R[j*3],R[i*3+1]-R[j*3+1],R[i*3+2]-R[j*3+2]);
-            if(d<C*1.6){SA.push(i);SB.push(j);SN.push(d*0.8);SX.push(d*2.2+0.01);}}}}
+            if(d<C*1.6){SA.push(i);SB.push(j);SN.push(d*0.8);SX.push(d*1.35+0.004);}}}}
       this.SA=Int32Array.from(SA);this.SB=Int32Array.from(SB);this.SN=Float32Array.from(SN);this.SX=Float32Array.from(SX);
       this.HS=4096;this.head=new Int32Array(this.HS);this.next=new Int32Array(P);
     }
@@ -278,7 +278,7 @@ class ClothSet{
   layers(){const x=this.x,inv=this.inv,A=this.SA,Bb=this.SB,N=this.SN,X=this.SX;
     for(let j=0;j<A.length;j++){const a=A[j],b=Bb[j],wa=inv[a],wb=inv[b],s=wa+wb;if(!s)continue;const a3=a*3,b3=b*3;
       const dx=x[b3]-x[a3],dy=x[b3+1]-x[a3+1],dz=x[b3+2]-x[a3+2],d=Math.sqrt(dx*dx+dy*dy+dz*dz);if(d<1e-9)continue;
-      let f=0;if(d<N[j])f=(d-N[j])/(d*s);else if(d>X[j])f=(d-X[j])/(d*s)*0.25;else continue;
+      let f=0;if(d<N[j])f=(d-N[j])/(d*s);else if(d>X[j])f=(d-X[j])/(d*s)*0.7;else continue;
       x[a3]+=dx*f*wa;x[a3+1]+=dy*f*wa;x[a3+2]+=dz*f*wa;x[b3]-=dx*f*wb;x[b3+1]-=dy*f*wb;x[b3+2]-=dz*f*wb;}}
   repel(){ // dynamic lock-vs-lock collision via spatial hash
     const x=this.x,inv=this.inv,P=this.P,part=this.part,R=0.022,R2=R*R,HS=this.HS,head=this.head,next=this.next;head.fill(-1);
