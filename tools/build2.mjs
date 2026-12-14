@@ -76,8 +76,8 @@ const onSkin=rt=>{let cx=0,cy=0,cz=0;for(let c=0;c<3;c++){const i=ridx[rt+c];cx+
 const EYES=[[462,163],[504,163]];
 const overEye=rt=>{let cx=0,cy=0,cz=0;for(let c=0;c<3;c++){const i=ridx[rt+c];cx+=pos[i*3]/3;cy+=pos[i*3+1]/3;cz+=pos[i*3+2]/3;}
   const [px,py]=toRef(cx,cy,cz);return EYES.some(([ex,ey])=>((px-ex)/16)**2+((py-ey)/11)**2<1);};
-let moved=0,dropped=0;
-for(const [id,tris] of parts){ if(catOf[id]!=='hair') continue; const keep=[];
+let moved=0,dropped=0;const NOFIX=process.env.FACEFIX!=='1'; // face fixes + projection are opt-in (FACEFIX=1); they looked worse in motion
+for(const [id,tris] of parts){ if(NOFIX||catOf[id]!=='hair') continue; const keep=[];
   for(const rt of tris){ if(onSkin(rt)){parts.get(31).push(rt);moved++;} else if(overEye(rt)){dropped++;} else keep.push(rt);} parts.set(id,keep);}
 console.log('moved hair->face triangles',moved,'dropped over-eye hair triangles',dropped);
 // pass 3: build primitives
@@ -91,7 +91,7 @@ for (const [id,tris] of parts){
   list.forEach((ri,i)=>{P.getElement(ri,v);po.set(v.slice(0,3),i*3);const [x,y,z]=v;N.getElement(ri,v);no.set(v.slice(0,3),i*3);const nx=v[0];
     UV.getElement(ri,v);uo.set(v.slice(0,2),i*2);J.getElement(ri,v);for(let k=0;k<4;k++)jo[i*4+k]=remap[v[k]];
     W.getElement(ri,v);const s=v[0]+v[1]+v[2]+v[3]||1;for(let k=0;k<4;k++)wo[i*4+k]=v[k]/s;
-    const [px,py]=toRef(x,y,z);const fu=(px-CROP.x0)/CROP.w,fv=(py-CROP.y0)/CROP.h;const ok=nx>0.2&&fu>=0&&fu<=1&&fv>=0&&fv<=1&&(id===31||(catOf[id]!=='hair'&&x<=faceDepth(y,z)+0.0025));
+    const [px,py]=toRef(x,y,z);const fu=(px-CROP.x0)/CROP.w,fv=(py-CROP.y0)/CROP.h;const ok=!NOFIX&&nx>0.2&&fu>=0&&fu<=1&&fv>=0&&fv<=1&&(id===31||(catOf[id]!=='hair'&&x<=faceDepth(y,z)+0.0025));
     u1[i*2]=ok?fu:-4;u1[i*2+1]=ok?fv:-4;if(ok)inr++;});
   const acc=(type,arr)=>out.createAccessor().setType(type).setArray(arr).setBuffer(buf);
   const prim=out.createPrimitive().setMaterial(mat).setIndices(acc('SCALAR',M>65535?Uint32Array.from(idx):Uint16Array.from(idx)))
