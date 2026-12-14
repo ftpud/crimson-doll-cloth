@@ -6,7 +6,7 @@ A phone-friendly 3D WebGL page: an anime-style doll generated with **Tripo3D** f
 
 ![Anime, paint and take-apart views](docs/screens-anime-paint-apart.png)
 
-Controls: drag to orbit, pinch to zoom. Buttons switch the screen style (Anime → Paint → off), the motion (Dance / Idle / your own Mixamo FBX), pause, slow-mo, physics on/off, wind, take-apart view, and an Outfit panel to hide hair, coat, sleeves, bow or ornaments and set how loose the cloth is.
+Controls: drag to orbit, pinch to zoom. Buttons switch the screen style (Anime → Paint → off), the motion (Dance / Idle / your own Mixamo FBX), pause, slow-mo, physics on/off, jump, wind, take-apart view, and an Outfit panel to hide hair, coat, sleeves, bow or ornaments and set how loose the cloth is.
 
 ---
 
@@ -149,6 +149,10 @@ Segmentation gives every part its own tiny texture (64–512 px), which blurs th
 **Screen shader.** The scene renders into a 4× MSAA half-float target with a depth texture (≤1.5× device pixel ratio), then one full-screen pass does ACES + sRGB and:
 - **Anime:** saturation boost, 4-band luminance posterisation (60% blend), ink outlines from depth Laplacian + alpha silhouette + colour Sobel.
 - **Paint:** 4-sector Kuwahara (7×7 taps), warm tint, paper grain and fibres, soft outlines.
+
+**Chest spring.** The front-most bodysuit points left and right of the upper spine are found at load; each side gets a damped spring (k≈300, damping 5.5/s, clamped to 2.2 cm) anchored to the `Spine2` bone and stepped at 120 Hz. Every non-hair vertex gets a `jigW` weight per side (smooth falloff 3–10 cm from the centre, front half only), and the shared material's vertex shader adds `jigW.x·dL + jigW.y·dR` in world space after skinning, so the bodysuit, jacket and ornaments move together. Toggle: Outfit → Chest physics.
+
+**Jump.** A crouch → parabolic hop (≈34 cm) → landing squash is added to the `Hips` bone on top of the current animation, so skinned parts, cloth, hair and springs all react to take-off and landing.
 
 **Camera follow.** The dance travels, so the orbit target eases after the hips (XZ only).
 
