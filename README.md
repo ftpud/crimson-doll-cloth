@@ -14,10 +14,11 @@ Controls: drag to orbit, pinch to zoom. Buttons switch the screen style (Anime �
 
 ```
 index.html              the whole runtime (three.js r160 from jsDelivr, no build step)
-assets/doll.glb         58 skinned parts (meshopt-compressed, textures per part)
+assets/doll.glb         58 skinned parts sharing one 4K atlas (meshopt-compressed)
+assets/face.jpg         face crop from the upscaled reference, projected onto the face
 assets/dance01.glb      skeleton + Tripo "dance_01" clip (also the skeleton source)
 assets/idle.glb         Tripo "idle" clip
-tools/build.mjs         weight transfer: rigged whole model → segmented parts
+tools/build2.mjs        rebuilds the parts from the textured rig + face fixes + projection UVs
 tools/*.mjs             inspection helpers (parts list, rig, animation)
 tools/contact-sheet.html  renders every part on its own tile (for categorising)
 docs/                   screenshots used here
@@ -52,6 +53,20 @@ tripo_image_to_model(
 ~80 s. Result: one textured mesh. Preview:
 
 ![Tripo preview](docs/tripo-preview.png)
+
+### 2b. Re-texture at 4K with painted shading (fixes the "clay" look)
+The first texture pass used `delight=true`, which strips the illustration's painted light and shadow, leaving flat white hair and skin that the renderer shades like plaster. Re-texture the **rigged** model from the same reference:
+```
+tripo_texture_model(source_model_id=<rigged model>, image_key=<reference>,
+  texture_quality="detailed",          # 4K atlas
+  delight=false,                       # keep the drawing's painted shading
+  texture_alignment="original_image")  # align texels to the reference, not the geometry
+tripo_export_model(source_model_id=<retextured>, format="glb", texture_size=4096)  → retex.glb
+```
+The geometry and skin are unchanged (same 51,780 vertices), only the atlas is new.
+
+### 2c. Upscale the reference for the face
+`tripo_upscale_image(resource_key=<reference>)` → 4096² image. The face is cropped from it (`assets/face.jpg`, ref pixels x 426–538, y 108–228 of the 941² original) for the face projection in step 7.
 
 ### 3. Rig for Mixamo animations
 ```
@@ -94,15 +109,24 @@ tripo_retarget_model(..., motion_id="preset:biped:idle")
 ```
 `dance01.glb` doubles as the **skeleton source** at runtime (65 joints, inverse bind matrices).
 
-### 7. Weight transfer + packing (`tools/build.mjs`)
+### 7. Rebuild the parts from the textured rig (`tools/build2.mjs`)
 ```bash
-cd tools && npm install
-# put rigged.glb, seg.glb, dance01.glb in ../work/
-node build.mjs          # → ../assets/doll.glb
+cd tools && npm install && npm i sharp
+# work/: retex.glb (step 2b), seg.glb (step 4), dance01.glb (step 6)
+node build2.mjs ../work/retex.glb ../work/seg.glb ../work/dance01.glb ../assets/doll.glb
 ```
-For every segment vertex: bake the node translation into the positions, find the nearest rigged vertex (uniform grid, 12 mm cells), copy its `JOINTS_0`/`WEIGHTS_0`, and **remap joint indices** from the rigged skin's joint order to `dance01.glb`'s joint order (matched by name). Then `prune → dedup → meshopt` and write `doll.glb` (3.1 MB).
+Segmentation gives every part its own tiny texture (64–512 px), which blurs the face and hair. Instead the parts are **rebuilt from the textured rig, triangle by triangle**:
+1. Merge rigged vertices sharing a position (UV seams) into position ids; map each segment vertex to the nearest rigged vertex's id.
+2. A segment triangle = the rigged triangle with the same three position ids (79,408 / 79,408 matched). Each part becomes a new primitive with the rig's exact positions, normals, UVs, skin joints (remapped to `dance01.glb`'s joint order by name) and weights, all sharing **one material with the 4K atlas**.
+3. **Fix segmentation around the eyes:** a depth map of the face skin (part 31) over the front plane is built; hair triangles inside the face ellipse lying within 7 mm of the skin are moved into the face part (455 tris), and hair triangles hanging in front of the eyes, which carried a baked eye texture, are removed (157 tris).
+4. **Face projection UVs:** every front-facing vertex (normal·front > 0.2) of the face, bodysuit, collar and bow that projects inside the face crop gets `TEXCOORD_1` = its position in the reference's front view. The model's front view lines up with the drawing almost exactly (model faces +X, 1.0 tall, 846 px per unit, centred at z = 0.00059, y = 0.5006). Hair is excluded so 3D bangs keep their own texture.
+5. `prune({keepAttributes:true}) → dedup → textureCompress` (base colour 4096² JPEG q90, other maps 2048²) `→ meshopt` → `doll.glb` (≈3.3 MB).
+
+`tools/eyeprobe2.mjs` lists which parts/vertices sit over each eye, useful when tuning step 3.
 
 ### 8. Runtime (`index.html`)
+**Shading.** The atlas carries the drawing's painted light, so lighting is kept soft: the base colour is also fed in as emissive (0.42), roughness 1, low environment and sun intensities. The face material is a clone whose shader samples `face.jpg` through `TEXCOORD_1` and blends it over the atlas inside a feathered ellipse (centre 0.55, 0.53; radii 0.235, 0.33 in crop space), skipping the cheek strands of the drawing.
+
 **Skinning.** Each part becomes a `THREE.SkinnedMesh` bound (`bindMode="detached"`) to one shared `Skeleton` built from `dance01.glb`'s joints. The whole rig is rotated −90° (faces +Z), scaled ×1.65 (≈1.65 m) and offset so the hips sit over the origin. Accessories and the bow get all their weight moved onto their single most-weighted bone, so ornaments stay rigid.
 
 **Cloth (mesh-derived particle lattice).** For each cloth part:
@@ -148,6 +172,7 @@ python3 -m http.server 8000   # then open http://localhost:8000
 
 ## Known limits
 - Collision is particle-vs-capsule and particle-vs-particle, not per triangle; very fast spins can still clip a little.
+- The face projection is exact from the front; from steep side angles the painted eyes sit slightly flat on the face geometry.
 - Parts hidden under clothing in the source model were not regenerated (`tripo_complete_model` could fill them), so taking the doll apart shows some open backs.
 - Paint mode is the most expensive setting on older phones (49 texture taps per pixel).
 
