@@ -96,7 +96,7 @@ const loader=new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
 const prog={};
 const showProg=()=>{let a=0,b=0;for(const k in prog){a+=prog[k][0];b+=prog[k][1];}$('load').textContent=`Loading doll… ${(a/1048576).toFixed(1)} / ${(b/1048576||5.4).toFixed(1)} MB`;};
 const load=(u,size)=>new Promise((res,rej)=>{prog[u]=[0,size];loader.load(u,g=>{prog[u]=[size,size];showProg();res(g);},e=>{prog[u]=[e.loaded,e.total||size];showProg();},rej);});
-const [gD,gA,gI]=await Promise.all([load('assets/doll.glb',3326816),load('assets/dance01.glb',780356),load('assets/idle.glb',532200).catch(()=>null)]);
+const [gD,gA,gI]=await Promise.all([load('assets/doll.glb?v=5',3329132),load('assets/dance01.glb?v=5',780356),load('assets/idle.glb?v=5',532200).catch(()=>null)]);
 $('load').textContent='Building cloth…';
 await new Promise(r=>setTimeout(r,30));
 
@@ -136,6 +136,20 @@ for(const m of gparts){
 root.updateMatrixWorld(true);
 for(const p of parts){p.mesh.bindMode='detached';p.mesh.bind(skeleton,p.mesh.matrixWorld.clone());}
 
+// rigid scalp underlay: a fixed, slightly shrunk copy of the hair near the head, so gaps between
+// swinging cloth locks show hair instead of see-through holes
+{const hc=new THREE.Vector3();B('Head').getWorldPosition(hc);hc.lerp(B('HeadTop_End').getWorldPosition(new THREE.Vector3()),0.45);
+ const R=0.21,v=new THREE.Vector3(),n=new THREE.Vector3();
+ for(const p of parts){if(p.cat!=='hair')continue;const sm=p.mesh,g=sm.geometry,pa=g.attributes.position,na=g.attributes.normal,ix=g.index.array,mw=sm.matrixWorld;
+   const near=new Uint8Array(pa.count);for(let i=0;i<pa.count;i++)near[i]=v.fromBufferAttribute(pa,i).applyMatrix4(mw).distanceTo(hc)<R?1:0;
+   const keep=[];for(let t=0;t<ix.length;t+=3)if(near[ix[t]]&&near[ix[t+1]]&&near[ix[t+2]])keep.push(ix[t],ix[t+1],ix[t+2]);
+   if(keep.length<30)continue;
+   const k=0.005/(S*sm.scale.x),P=new Float32Array(pa.count*3),N=new Float32Array(pa.count*3);
+   for(let i=0;i<pa.count;i++){v.fromBufferAttribute(pa,i);n.fromBufferAttribute(na,i).normalize();v.addScaledVector(n,-k);P.set([v.x,v.y,v.z],i*3);N.set([n.x,n.y,n.z],i*3);}
+   const g2=new THREE.BufferGeometry();g2.setAttribute('position',new THREE.BufferAttribute(P,3));g2.setAttribute('normal',new THREE.BufferAttribute(N,3));
+   for(const a of ['uv','skinIndex','skinWeight'])g2.setAttribute(a,g.attributes[a]);g2.setIndex(keep);
+   const u=new THREE.SkinnedMesh(g2,sm.material);u.position.copy(sm.position);u.quaternion.copy(sm.quaternion);u.scale.copy(sm.scale);u.frustumCulled=false;u.receiveShadow=true;
+   inner.add(u);u.updateMatrixWorld(true);u.bindMode='detached';u.bind(skeleton,u.matrixWorld.clone());p.under=u;}}
 // explode offsets (inner-local)
 const bodyC=new THREE.Vector3(0.119,0.55,-0.018);
 const box=new THREE.Box3(), tv=new THREE.Vector3(), tw=new THREE.Vector3();
@@ -402,7 +416,7 @@ function frame(now){
   acc+=Math.min((now-last)/1000,0.1);last=now;
   let n=0;while(acc>=DT&&n<4){tick();acc-=DT;n++;}if(n===4)acc=0;
   const e=ex*ex*(3-2*ex);
-  for(const p of parts){p.mesh.position.copy(p.base).addScaledVector(p.off,e);}
+  for(const p of parts){p.mesh.position.copy(p.base).addScaledVector(p.off,e);if(p.under)p.under.position.copy(p.mesh.position);}
   for(const s of sets)s.draw(e);
   follow();controls.update();draw();
   for(const {p,d} of labels){if(ex<0.05||!p.mesh.userData.on){d.style.opacity=0;continue;}
@@ -425,7 +439,7 @@ tog('bExplode','explode','Assemble','Take apart',()=>{if(!st.explode)needSnap=tr
 $('bStyle').addEventListener('click',()=>{style=(style+1)%3;$('bStyle').textContent=['Style off','Anime','Paint'][style];$('bStyle').classList.toggle('on',style>0);});
 $('bOutfit').addEventListener('click',()=>{const o=$('sheet').classList.toggle('open');$('bOutfit').classList.toggle('on',o);});
 $('motion').addEventListener('change',e=>{play(e.target.value);});
-for(const box of document.querySelectorAll('[data-layer]'))box.addEventListener('change',()=>{for(const p of parts)if(p.cat===box.dataset.layer){p.mesh.userData.on=box.checked;if(!p.cloth)p.mesh.visible=box.checked;}});
+for(const box of document.querySelectorAll('[data-layer]'))box.addEventListener('change',()=>{for(const p of parts)if(p.cat===box.dataset.layer){p.mesh.userData.on=box.checked;if(!p.cloth)p.mesh.visible=box.checked;if(p.under)p.under.visible=box.checked;}});
 $('loose').addEventListener('input',e=>{looseK=Math.pow(10,(+e.target.value-0.5)*2.2);});
 $('reset').addEventListener('click',()=>{needSnap=true;});
 $('loadFbx').addEventListener('click',()=>$('fbx').click());

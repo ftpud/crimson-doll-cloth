@@ -114,14 +114,19 @@ node build2.mjs ../work/retex.glb ../work/seg.glb ../work/dance01.glb ../assets/
 Segmentation gives every part its own tiny texture (64–512 px), which blurs the face and hair. Instead the parts are **rebuilt from the textured rig, triangle by triangle**:
 1. Merge rigged vertices sharing a position (UV seams) into position ids; map each segment vertex to the nearest rigged vertex's id.
 2. A segment triangle = the rigged triangle with the same three position ids (79,408 / 79,408 matched). Each part becomes a new primitive with the rig's exact positions, normals, UVs, skin joints (remapped to `dance01.glb`'s joint order by name) and weights, all sharing **one material with the 4K atlas**.
-3. *(Optional, off by default: `FACEFIX=1`)* **Face experiment.** The script can also move hair triangles lying on the face skin into the face part, drop hair triangles hanging in front of the eyes, and add `TEXCOORD_1` that projects an upscaled crop of the reference (`tripo_upscale_image`) onto the face from the front. It matches the drawing exactly head-on, but in motion and at 3/4 angles it gave doubled eyes and jagged bangs, so the shipped model uses Tripo's own 4K face texture. Details of the experiment:
-   - **Segmentation around the eyes:** a depth map of the face skin (part 31) over the front plane is built; hair triangles inside the face ellipse lying within 7 mm of the skin are moved into the face part (455 tris), and hair triangles hanging in front of the eyes, which carried a baked eye texture, are removed (157 tris).
+3. **Face clean-up (always on).** Segmentation put pieces of the face skin, and bang triangles carrying a baked eye texture, into hair locks; as cloth they swung away from the head and showed a second face. Hair triangles inside the face ellipse that lie within 7 mm of the skin, or hang in front of the eyes, are moved into the face part (rigid with the head).
+4. *(Optional, off by default: `FACEFIX=1`)* **Face projection experiment.** The script can also add `TEXCOORD_1` that projects an upscaled crop of the reference (`tripo_upscale_image`) onto the face from the front. It matches the drawing exactly head-on, but in motion and at 3/4 angles it gave doubled eyes and jagged bangs, so the shipped model uses Tripo's own 4K face texture. Details of the experiment:
+   - **Depth map used by step 3:** a depth map of the face skin (part 31) over the front plane is built; hair triangles inside the face ellipse lying within 7 mm of the skin are moved into the face part (455 tris), and hair triangles hanging in front of the eyes, which carried a baked eye texture, are removed (157 tris).
    - **Projection UVs:** every front-facing vertex (normal·front > 0.2) of the face, bodysuit, collar and bow that projects inside the face crop gets `TEXCOORD_1` = its position in the reference's front view. The model's front view lines up with the drawing almost exactly (model faces +X, 1.0 tall, 846 px per unit, centred at z = 0.00059, y = 0.5006). Hair is excluded so 3D bangs keep their own texture.
 5. `prune({keepAttributes:true}) → dedup → textureCompress` (base colour 4096² JPEG q90, other maps 2048²) `→ meshopt` → `doll.glb` (≈3.3 MB).
 
 `tools/eyeprobe2.mjs` lists which parts/vertices sit over each eye, useful when tuning step 3.
 
 ### 8. Runtime (`index.html`)
+**Scalp underlay.** For each hair lock, the triangles within 21 cm of the head centre are duplicated as a rigid skinned mesh pushed 5 mm inward along the normals, so gaps between swinging locks show hair rather than see-through holes.
+
+**Cache busting.** Assets are loaded as `assets/*.glb?v=N`; bump `N` whenever a model file changes so phones don't mix a new page with old cached models.
+
 **Shading.** The atlas carries the drawing's painted light, so lighting is kept soft: the base colour is also fed in as emissive (0.42), roughness 1, low environment and sun intensities.
 
 **Skinning.** Each part becomes a `THREE.SkinnedMesh` bound (`bindMode="detached"`) to one shared `Skeleton` built from `dance01.glb`'s joints. The whole rig is rotated −90° (faces +Z), scaled ×1.65 (≈1.65 m) and offset so the hips sit over the origin. Accessories and the bow get all their weight moved onto their single most-weighted bone, so ornaments stay rigid.
